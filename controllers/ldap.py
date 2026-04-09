@@ -6,6 +6,7 @@ import logging.config
 from inspect import currentframe
 
 from ldap3 import Connection, Server, SUBTREE
+from ldap3.core.exceptions import LDAPInvalidCredentialsResult
 from ldap3.utils.conv import escape_filter_chars
 
 from classes import Settings
@@ -85,9 +86,14 @@ def validate_ldap_user(username: str, password: str) -> bool:
             user_connection.unbind()
             log.info(LDAP_AUTH_SUCCESS, username)
             return True
-        except Exception:
+        except LDAPInvalidCredentialsResult:
             log.info(LDAP_AUTH_FAILED, username)
             return False
+        except Exception as ex:
+            log.error(LDAP_CONNECTION_ERROR, str(ex))
+            raise LDAPInfrastructureError(str(ex)) from ex
+    except LDAPInfrastructureError:
+        raise
     except Exception as ex:
         log.error(LDAP_CONNECTION_ERROR, str(ex))
         raise LDAPInfrastructureError(str(ex)) from ex

@@ -7,10 +7,13 @@ import json
 import logging.config
 from functools import wraps
 from inspect import currentframe
+from json import JSONDecodeError
 
 from classes import Settings
 from constants import STARTING_AT, ENDING_AT, OPERATION_DATA
 from constants import operations
+from enums import ResponseCodes
+from .ldap import validate_ldap_user, LDAPInfrastructureError
 from utils import (configure_logging, create_dynamic_dto_model)
 
 _set = Settings()
@@ -23,8 +26,6 @@ def service_lifecycle(func):
         This is a function that process messages outside the AMQP controller.
     :return: Response code with the result of this operation
     """
-    log.info(STARTING_AT, currentframe().f_code.co_name)
-
     @wraps(func)
     def wrapper(*args, **kwargs):
         """
@@ -36,34 +37,75 @@ def service_lifecycle(func):
 
         """
         log.info(STARTING_AT, currentframe().f_code.co_name)
-        dto = create_dynamic_dto_model("message", json.loads(_set.dto_message))
-        message = dto(**json.loads(args[-1].decode("utf-8")))
-        log.info(message.body)
+        data = {"response_code": ResponseCodes.AOK.value, "message": "Process OK"}
 
-        match message.operation:
-            case operations.GET:
-                log.info(OPERATION_DATA, message.operation, message.messageId)
+        def _invalid_payload():
+            return {"response_code": ResponseCodes.NOK.value, "message": "Invalid payload"}
 
-            case operations.POST:
-                log.info(OPERATION_DATA, message.operation, message.messageId)
+        try:
+            dto = create_dynamic_dto_model("message", json.loads(_set.dto_message))
+            message_payload = args[-1].decode("utf-8") if isinstance(args[-1], bytes) else args[-1]
+            message = dto(**json.loads(message_payload))
+            log.info(message.body)
 
-            case operations.PUT:
-                log.info(OPERATION_DATA, message.operation, message.messageId)
+            match message.operation:
+                case operations.GET:
+                    log.info(OPERATION_DATA, message.operation, message.messageId)
 
-            case operations.PATCH:
-                log.info(OPERATION_DATA, message.operation, message.messageId)
+                case operations.POST:
+                    log.info(OPERATION_DATA, message.operation, message.messageId)
+                    body = message.body
+                    if isinstance(body, str):
+                        try:
+                            body = json.loads(body)
+                        except JSONDecodeError:
+                            data = _invalid_payload()
+                            body = None
 
-            case operations.DELETE:
-                log.info(OPERATION_DATA, message.operation, message.messageId)
+                    if body is None or not isinstance(body, dict):
+                        data = _invalid_payload()
+                    else:
+                        username = body.get("username")
+                        password = body.get("password")
+                        if not username or not password:
+                            data = _invalid_payload()
+                        else:
+                            try:
+                                is_valid_user = validate_ldap_user(username, password)
+                            except LDAPInfrastructureError:
+                                log.exception("LDAP infrastructure failure during authentication")
+                                data = {
+                                    "response_code": ResponseCodes.ERR.value,
+                                    "message": "System error"
+                                }
+                            else:
+                                if not is_valid_user:
+                                    log.info("LDAP authentication denied for user: %s", username)
+                                data = {
+                                    "response_code": ResponseCodes.AOK.value if is_valid_user else ResponseCodes.FOR.value,
+                                    "message": "Process OK" if is_valid_user else "Process Forbidden"
+                                }
 
-            case _:
-                pass
+                case operations.PUT:
+                    log.info(OPERATION_DATA, message.operation, message.messageId)
 
-        data = {"response_code": 200, "message": "Process OK"}
-        # def execute_operation(connection, channel, header_frame, delivery_tag, body):
+                case operations.PATCH:
+                    log.info(OPERATION_DATA, message.operation, message.messageId)
+
+                case operations.DELETE:
+                    log.info(OPERATION_DATA, message.operation, message.messageId)
+
+                case _:
+                    pass
+        except (JSONDecodeError, UnicodeDecodeError, TypeError, ValueError):
+            log.exception("Invalid lifecycle payload")
+            data = _invalid_payload()
+        except Exception:
+            log.exception("Unhandled lifecycle error")
+            data = {"response_code": ResponseCodes.ERR.value, "message": "System error"}
+
         rags = (args[0], args[1], args[2], args[3], data)
         log.info(ENDING_AT, currentframe().f_code.co_name)
         return func(*rags, **kwargs)
 
-    log.info(ENDING_AT, currentframe().f_code.co_name)
     return wrapper

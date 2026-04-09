@@ -16,5 +16,41 @@ spec:
       containers:
       - name: wapp-pooling
         image: rgx01.chatters.pro/ms-python-pooling:latest
+        env:
+        - name: LDAP_SERVER
+          valueFrom:
+            configMapKeyRef:
+              name: wapp-pooling-config
+              key: LDAP_SERVER
+        - name: LDAP_PORT
+          valueFrom:
+            configMapKeyRef:
+              name: wapp-pooling-config
+              key: LDAP_PORT
+        - name: LDAP_USE_SSL
+          valueFrom:
+            configMapKeyRef:
+              name: wapp-pooling-config
+              key: LDAP_USE_SSL
+        - name: LDAP_BASE_DN
+          valueFrom:
+            configMapKeyRef:
+              name: wapp-pooling-config
+              key: LDAP_BASE_DN
+        - name: LDAP_BIND_DN
+          valueFrom:
+            configMapKeyRef:
+              name: wapp-pooling-config
+              key: LDAP_BIND_DN
+        - name: LDAP_USER_SEARCH_FILTER
+          valueFrom:
+            configMapKeyRef:
+              name: wapp-pooling-config
+              key: LDAP_USER_SEARCH_FILTER
+        - name: LDAP_BIND_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: wapp-pooling-secrets
+              key: LDAP_BIND_PASSWORD
       imagePullSecrets:
         - name: regcred

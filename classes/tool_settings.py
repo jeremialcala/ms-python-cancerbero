@@ -38,4 +38,12 @@ class Settings(BaseSettings):
     dto_schema: str
     dto_message: str
 
+    ldap_server: str
+    ldap_port: str
+    ldap_use_ssl: bool
+    ldap_base_dn: str
+    ldap_bind_dn: str
+    ldap_bind_password: str
+    ldap_user_search_filter: str
+
     model_config = SettingsConfigDict(env_file="./config.env")
